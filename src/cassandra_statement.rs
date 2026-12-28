@@ -87,6 +87,11 @@ impl CassandraStatement {
 
     /// extract the cassandra statement from an AST node.
     pub fn from_node(node: &Node, source: &str) -> CassandraStatement {
+        // A recovered statement can contain an ERROR or a missing child even
+        // when its own kind is valid. The typed parsers require a complete tree.
+        if !node.is_error() && node.has_error() {
+            return CassandraStatement::Unknown(source[node.byte_range()].to_string());
+        }
         match node.kind() {
             "alter_keyspace" => CassandraStatement::AlterKeyspace(
                 CassandraParser::parse_keyspace_data(node, source),

@@ -2009,7 +2009,7 @@ pub struct ParsedStatement {
 impl ParsedStatement {
     pub fn new(node: Node, source: &str) -> ParsedStatement {
         ParsedStatement {
-            has_error: node.is_error(),
+            has_error: node.has_error(),
             statement: CassandraStatement::from_node(&node, source),
             start_byte: node.start_byte(),
             end_byte: node.end_byte(),
@@ -2086,6 +2086,48 @@ mod tests {
         assert!(ast.has_error());
         assert_eq!(1, ast.statements.len());
         assert_eq!(&result, &ast.statements[0]);
+    }
+
+    #[test]
+    fn test_invalid_double_equals() {
+        let query = "SELECT * FROM foo WHERE foo == 1";
+        let ast = CassandraAST::new(query);
+        assert!(ast.has_error());
+        assert_eq!(ast.statements.len(), 1);
+        let statement = &ast.statements[0];
+        assert!(statement.has_error);
+        assert_eq!(
+            statement.statement,
+            CassandraStatement::Unknown(query.into())
+        );
+        assert_eq!(ast.extract_text(statement), query);
+    }
+
+    #[test]
+    fn test_invalid_operator_keeps_neighboring_statements() {
+        let ast = CassandraAST::new(
+            "SELECT * FROM foo WHERE foo = 1; SELECT * FROM foo WHERE foo == 1; SELECT * FROM bar",
+        );
+        assert_eq!(ast.statements.len(), 3);
+        assert!(!ast.statements[0].has_error);
+        assert!(ast.statements[1].has_error);
+        assert_eq!(
+            ast.statements[1].statement,
+            CassandraStatement::Unknown("SELECT * FROM foo WHERE foo == 1".into())
+        );
+        assert!(!ast.statements[2].has_error);
+        assert_eq!(
+            ast.extract_text(&ast.statements[1]),
+            "SELECT * FROM foo WHERE foo == 1"
+        );
+        assert!(matches!(
+            ast.statements[0].statement,
+            CassandraStatement::Select(_)
+        ));
+        assert!(matches!(
+            ast.statements[2].statement,
+            CassandraStatement::Select(_)
+        ));
     }
 
     #[test]
